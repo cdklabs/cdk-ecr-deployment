@@ -180,7 +180,7 @@ export class ECRDeployment extends Construct {
     super(scope, id);
     const memoryLimit = props.memoryLimit ?? 512;
     this.handler = new lambda.SingletonFunction(this, 'CustomResourceHandler', {
-      uuid: this.renderSingletonUuid(memoryLimit),
+      uuid: this.renderSingletonUuid(memoryLimit, props.role),
       code: lambda.Code.fromAsset(path.join(__dirname, '../lambda-bin')),
       runtime: new lambda.Runtime('provided.al2023', RuntimeFamily.OTHER), // not using Runtime.PROVIDED_AL2023 to support older CDK versions (< 2.105.0)
       handler: 'bootstrap',
@@ -318,7 +318,7 @@ export class ECRDeployment extends Construct {
     return handlerRole.addToPrincipalPolicy(statement);
   }
 
-  private renderSingletonUuid(memoryLimit?: number) {
+  private renderSingletonUuid(memoryLimit?: number, role?: iam.IRole) {
     let uuid = 'bd07c930-edb9-4112-a20f-03f096f53666';
 
     // if user specify a custom memory limit, define another singleton handler
@@ -330,6 +330,13 @@ export class ECRDeployment extends Construct {
       }
 
       uuid += `-${memoryLimit.toString()}MiB`;
+    }
+
+    // if user specifies a custom role, define another singleton handler for it.
+    // the role is fixed when the handler is created, so deployments with
+    // different roles can't share one. the same role still shares a handler.
+    if (role) {
+      uuid += `-${role.node.addr}`;
     }
 
     return uuid;

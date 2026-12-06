@@ -1,4 +1,4 @@
-import { Stack, App, CfnParameter, Duration, Lazy, Token, aws_ecr as ecr, assertions } from 'aws-cdk-lib';
+import { Stack, App, CfnParameter, Duration, Lazy, Token, aws_ecr as ecr, aws_iam as iam, assertions } from 'aws-cdk-lib';
 import { DockerImageName, ECRDeployment } from '../src';
 
 // Yes, it's a lie. It's also the truth.
@@ -257,4 +257,39 @@ test('public ECR source with private ECR dest gets read-auth permissions only', 
   const policyJson = JSON.stringify(template.toJSON());
   expect(policyJson).not.toContain('ecr-public:PutImage');
   expect(policyJson).not.toContain('ecr-public:InitiateLayerUpload');
+});
+
+test('deployments with different roles get their own handler', () => {
+  const roleA = new iam.Role(stack, 'RoleA', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') });
+  const roleB = iam.Role.fromRoleArn(stack, 'RoleB', 'arn:aws:iam::123456789012:role/b');
+
+  new ECRDeployment(stack, 'ECR1', { src, dest, role: roleA });
+  new ECRDeployment(stack, 'ECR2', { src, dest, role: roleB });
+
+  const template = assertions.Template.fromStack(stack);
+  template.resourceCountIs('AWS::Lambda::Function', 2);
+  template.hasResourceProperties('AWS::Lambda::Function', {
+    Role: { 'Fn::GetAtt': [stack.getLogicalId(roleA.node.defaultChild as iam.CfnRole), 'Arn'] },
+  });
+  template.hasResourceProperties('AWS::Lambda::Function', {
+    Role: 'arn:aws:iam::123456789012:role/b',
+  });
+  template.resourceCountIs('AWS::IAM::Policy', 2);
+  template.hasResourceProperties('AWS::IAM::Policy', {
+    Roles: [{ Ref: stack.getLogicalId(roleA.node.defaultChild as iam.CfnRole) }],
+  });
+  template.hasResourceProperties('AWS::IAM::Policy', {
+    Roles: ['b'],
+  });
+});
+
+test('deployments with the same role or no role share a handler', () => {
+  const role = new iam.Role(stack, 'Role', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') });
+
+  new ECRDeployment(stack, 'ECR1', { src, dest, role });
+  new ECRDeployment(stack, 'ECR2', { src, dest, role });
+  new ECRDeployment(stack, 'ECR3', { src, dest });
+  new ECRDeployment(stack, 'ECR4', { src, dest });
+
+  assertions.Template.fromStack(stack).resourceCountIs('AWS::Lambda::Function', 2);
 });
