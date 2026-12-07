@@ -1,6 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import * as crypto from 'crypto';
 import * as path from 'path';
 import { aws_ec2 as ec2, aws_iam as iam, aws_lambda as lambda, Arn, Aws, CfnResource, Duration, CustomResource, Stack, Token, Tokenization } from 'aws-cdk-lib';
 import { PolicyStatement, AddToPrincipalPolicyResult } from 'aws-cdk-lib/aws-iam';
@@ -336,7 +337,7 @@ export class ECRDeployment extends Construct {
     // the role is fixed when the handler is created, so deployments with
     // different roles can't share one. the same role still shares a handler.
     if (role) {
-      uuid += `-${role.node.addr}`;
+      uuid += `-${crypto.createHash('sha256').update(role.node.path).digest('hex')}`;
     }
 
     return uuid;

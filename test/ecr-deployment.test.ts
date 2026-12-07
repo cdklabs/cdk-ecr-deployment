@@ -1,4 +1,5 @@
 import { Stack, App, CfnParameter, Duration, Lazy, Token, aws_ecr as ecr, aws_iam as iam, assertions } from 'aws-cdk-lib';
+import { Construct } from 'constructs';
 import { DockerImageName, ECRDeployment } from '../src';
 
 // Yes, it's a lie. It's also the truth.
@@ -281,6 +282,22 @@ test('deployments with different roles get their own handler', () => {
   template.hasResourceProperties('AWS::IAM::Policy', {
     Roles: ['b'],
   });
+});
+
+test('deployments with roles whose paths differ only by a Default scope get their own handler', () => {
+  // Stack/Roles/Role and Stack/Roles/Default/Role have the same node.addr.
+  // mutable: false keeps the two imported roles from adding Policy children with clashing logical ids.
+  const roles = new Construct(stack, 'Roles');
+  const roleA = iam.Role.fromRoleArn(roles, 'Role', 'arn:aws:iam::123456789012:role/a', { mutable: false });
+  const roleB = iam.Role.fromRoleArn(new Construct(roles, 'Default'), 'Role', 'arn:aws:iam::123456789012:role/b', { mutable: false });
+
+  new ECRDeployment(stack, 'ECR1', { src, dest, role: roleA });
+  new ECRDeployment(stack, 'ECR2', { src, dest, role: roleB });
+
+  const template = assertions.Template.fromStack(stack);
+  template.resourceCountIs('AWS::Lambda::Function', 2);
+  template.hasResourceProperties('AWS::Lambda::Function', { Role: 'arn:aws:iam::123456789012:role/a' });
+  template.hasResourceProperties('AWS::Lambda::Function', { Role: 'arn:aws:iam::123456789012:role/b' });
 });
 
 test('deployments with the same role or no role share a handler', () => {
