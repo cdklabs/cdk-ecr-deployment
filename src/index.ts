@@ -1,6 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import * as crypto from 'crypto';
 import * as path from 'path';
 import { aws_ec2 as ec2, aws_iam as iam, aws_lambda as lambda, Arn, Aws, CfnResource, Duration, CustomResource, Stack, Token, Tokenization } from 'aws-cdk-lib';
 import { PolicyStatement, AddToPrincipalPolicyResult } from 'aws-cdk-lib/aws-iam';
@@ -180,7 +181,7 @@ export class ECRDeployment extends Construct {
     super(scope, id);
     const memoryLimit = props.memoryLimit ?? 512;
     this.handler = new lambda.SingletonFunction(this, 'CustomResourceHandler', {
-      uuid: this.renderSingletonUuid(memoryLimit),
+      uuid: this.renderSingletonUuid(memoryLimit, props.role),
       code: lambda.Code.fromAsset(path.join(__dirname, '../lambda-bin')),
       runtime: new lambda.Runtime('provided.al2023', RuntimeFamily.OTHER), // not using Runtime.PROVIDED_AL2023 to support older CDK versions (< 2.105.0)
       handler: 'bootstrap',
@@ -318,7 +319,7 @@ export class ECRDeployment extends Construct {
     return handlerRole.addToPrincipalPolicy(statement);
   }
 
-  private renderSingletonUuid(memoryLimit?: number) {
+  private renderSingletonUuid(memoryLimit?: number, role?: iam.IRole) {
     let uuid = 'bd07c930-edb9-4112-a20f-03f096f53666';
 
     // if user specify a custom memory limit, define another singleton handler
@@ -330,6 +331,13 @@ export class ECRDeployment extends Construct {
       }
 
       uuid += `-${memoryLimit.toString()}MiB`;
+    }
+
+    // if user specifies a custom role, define another singleton handler for it.
+    // the role is fixed when the handler is created, so deployments with
+    // different roles can't share one. the same role still shares a handler.
+    if (role) {
+      uuid += `-${crypto.createHash('sha256').update(role.node.path).digest('hex')}`;
     }
 
     return uuid;
