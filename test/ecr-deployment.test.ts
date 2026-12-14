@@ -1,4 +1,4 @@
-import { Stack, App, CfnParameter, Duration, Lazy, Token, aws_ecr as ecr, aws_iam as iam, assertions } from 'aws-cdk-lib';
+import { Stack, App, CfnParameter, Duration, Lazy, Token, aws_ec2 as ec2, aws_ecr as ecr, aws_iam as iam, assertions } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import { DockerImageName, ECRDeployment } from '../src';
 
@@ -307,6 +307,37 @@ test('deployments with the same role or no role share a handler', () => {
   new ECRDeployment(stack, 'ECR2', { src, dest, role });
   new ECRDeployment(stack, 'ECR3', { src, dest });
   new ECRDeployment(stack, 'ECR4', { src, dest });
+
+  assertions.Template.fromStack(stack).resourceCountIs('AWS::Lambda::Function', 2);
+});
+
+test('deployments in different vpcs or with different security groups get their own handler', () => {
+  const vpcA = new ec2.Vpc(stack, 'VpcA');
+  const vpcB = new ec2.Vpc(stack, 'VpcB');
+  const sg1 = new ec2.SecurityGroup(stack, 'Sg1', { vpc: vpcA });
+
+  new ECRDeployment(stack, 'ECR1', { src, dest, vpc: vpcA });
+  new ECRDeployment(stack, 'ECR2', { src, dest, vpc: vpcB });
+  new ECRDeployment(stack, 'ECR3', { src, dest, vpc: vpcA, securityGroups: [sg1] });
+
+  const template = assertions.Template.fromStack(stack);
+  template.resourceCountIs('AWS::Lambda::Function', 3);
+  template.hasResourceProperties('AWS::Lambda::Function', {
+    VpcConfig: { SubnetIds: assertions.Match.arrayWith([{ Ref: stack.getLogicalId(vpcB.privateSubnets[0].node.defaultChild as ec2.CfnSubnet) }]) },
+  });
+  template.hasResourceProperties('AWS::Lambda::Function', {
+    VpcConfig: { SecurityGroupIds: [{ 'Fn::GetAtt': [stack.getLogicalId(sg1.node.defaultChild as ec2.CfnSecurityGroup), 'GroupId'] }] },
+  });
+});
+
+test('deployments with the same vpc and security groups share a handler', () => {
+  const vpc = new ec2.Vpc(stack, 'Vpc');
+  const sg1 = new ec2.SecurityGroup(stack, 'Sg1', { vpc });
+  const sg2 = new ec2.SecurityGroup(stack, 'Sg2', { vpc });
+
+  new ECRDeployment(stack, 'ECR1', { src, dest, vpc, securityGroups: [sg1, sg2] });
+  new ECRDeployment(stack, 'ECR2', { src, dest, vpc, securityGroups: [sg2, sg1] });
+  new ECRDeployment(stack, 'ECR3', { src, dest });
 
   assertions.Template.fromStack(stack).resourceCountIs('AWS::Lambda::Function', 2);
 });
