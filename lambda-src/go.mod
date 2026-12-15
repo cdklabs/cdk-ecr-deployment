@@ -7,7 +7,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.26
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.71.1
-	github.com/aws/aws-sdk-go-v2/service/ecrpublic v1.48.1
+	github.com/aws/aws-sdk-go-v2/service/ecrpublic v1.49.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.52.1
 	github.com/aws/smithy-go v1.30.0
