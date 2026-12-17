@@ -292,7 +292,17 @@ export class ECRDeployment extends Construct {
       }
     }
 
-    const resource = new CustomResource(this, 'CustomResource', {
+    // The custom resource id must change whenever the handler does: CloudFormation
+    // refuses to modify the service token of an existing custom resource, so a
+    // handler change (custom role, vpc, memory limit) has to replace the custom
+    // resource instead. Same approach as BucketDeployment in aws-cdk-lib. The
+    // default configuration keeps the plain 'CustomResource' id.
+    const resource = new CustomResource(this, `CustomResource${this.renderHandlerDiscriminator(
+      props.memoryLimit === 512 ? undefined : props.memoryLimit,
+      props.role,
+      props.vpc,
+      props.securityGroups,
+    )}`, {
       serviceToken: this.handler.functionArn,
       // This has been copy/pasted and is a pure lie, but changing it is going to change people's infra!! X(
       resourceType: 'Custom::CDKECRDeployment',
@@ -320,33 +330,37 @@ export class ECRDeployment extends Construct {
   }
 
   private renderSingletonUuid(memoryLimit?: number, role?: iam.IRole, vpc?: ec2.IVpc, securityGroups?: ec2.ISecurityGroup[]) {
-    let uuid = 'bd07c930-edb9-4112-a20f-03f096f53666';
+    return 'bd07c930-edb9-4112-a20f-03f096f53666' + this.renderHandlerDiscriminator(memoryLimit, role, vpc, securityGroups);
+  }
 
-    // if user specify a custom memory limit, define another singleton handler
-    // with this configuration. otherwise, it won't be possible to use multiple
-    // configurations since we have a singleton.
+  /**
+   * Suffix identifying one handler configuration. Deployments that differ in
+   * memory limit, role or vpc/security groups cannot share a singleton handler,
+   * because those are fixed when the handler is created; the same configuration
+   * still shares one. Also used in the custom resource id, so the custom
+   * resource is replaced (not modified) when its handler changes.
+   */
+  private renderHandlerDiscriminator(memoryLimit?: number, role?: iam.IRole, vpc?: ec2.IVpc, securityGroups?: ec2.ISecurityGroup[]) {
+    let suffix = '';
+
     if (memoryLimit) {
       if (Token.isUnresolved(memoryLimit)) {
         throw new Error('Can\'t use tokens when specifying "memoryLimit" since we use it to identify the singleton custom resource handler');
       }
 
-      uuid += `-${memoryLimit.toString()}MiB`;
+      suffix += `-${memoryLimit.toString()}MiB`;
     }
 
-    // if user specifies a custom role, define another singleton handler for it.
-    // the role is fixed when the handler is created, so deployments with
-    // different roles can't share one. the same role still shares a handler.
     if (role) {
-      uuid += `-${crypto.createHash('sha256').update(role.node.path).digest('hex')}`;
+      suffix += `-${crypto.createHash('sha256').update(role.node.path).digest('hex')}`;
     }
 
-    // same for the vpc and security groups: they are also fixed when the handler
-    // is created. the security groups are only used together with a vpc.
+    // the security groups are only used together with a vpc.
     if (vpc) {
       const paths = [vpc.node.path, ...(securityGroups ?? []).map(sg => sg.node.path).sort()];
-      uuid += `-${crypto.createHash('sha256').update(paths.join('\n')).digest('hex')}`;
+      suffix += `-${crypto.createHash('sha256').update(paths.join('\n')).digest('hex')}`;
     }
 
-    return uuid;
+    return suffix;
   }
 }

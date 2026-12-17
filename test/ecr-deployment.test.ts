@@ -341,3 +341,29 @@ test('deployments with the same vpc and security groups share a handler', () => 
 
   assertions.Template.fromStack(stack).resourceCountIs('AWS::Lambda::Function', 2);
 });
+
+test('custom resource id changes with the handler configuration', () => {
+  // CloudFormation cannot modify the service token of an existing custom
+  // resource, so adding a custom role (or changing memory/vpc) must replace
+  // the custom resource: its logical id has to change with the handler.
+  const customResourceId = (makeProps: (stack: Stack) => object) => {
+    const localApp = new App();
+    const localStack = new Stack(localApp, 'Stack');
+    new ECRDeployment(localStack, 'ECR', {
+      src,
+      dest: new DockerImageName('123456789012.dkr.ecr.us-east-1.amazonaws.com/repo:copied'),
+      ...makeProps(localStack),
+    });
+    const resources = assertions.Template.fromStack(localStack).toJSON().Resources;
+    return Object.keys(resources).find(id => resources[id].Type === CUSTOM_RESOURCE_TYPE);
+  };
+  const withRole = (localStack: Stack) => ({
+    role: new iam.Role(localStack, 'Role', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') }),
+  });
+
+  const defaultId = customResourceId(() => ({}));
+  expect(customResourceId(() => ({ memoryLimit: 512 }))).toEqual(defaultId);
+  expect(customResourceId(() => ({ memoryLimit: 1024 }))).not.toEqual(defaultId);
+  expect(customResourceId(withRole)).not.toEqual(defaultId);
+  expect(customResourceId(withRole)).toEqual(customResourceId(withRole));
+});
