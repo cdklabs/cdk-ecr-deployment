@@ -52,9 +52,12 @@ type RetryConfigs struct {
 	MaxDelay    *float64 `json:"maxDelay,omitempty"`    // The maimum duration for the delay/sleep time in between each attempt (in seconds)
 }
 
+// ecrHostPattern matches the standard, FIPS and dual-stack hosts of private ECR registries, for example
+// 123456789012.dkr.ecr-fips.us-gov-west-1.amazonaws.com and 123456789012.dkr-ecr.eu-west-1.on.aws
+var ecrHostPattern = regexp.MustCompile(`dkr[.-]ecr(?:-fips)?\.([^./]+)\.`)
+
 func GetECRRegion(uri string) string {
-	re := regexp.MustCompile(`dkr\.ecr\.(.+?)\.`)
-	m := re.FindStringSubmatch(uri)
+	m := ecrHostPattern.FindStringSubmatch(uri)
 	if m != nil {
 		return m[1]
 	}
@@ -136,7 +139,7 @@ type ImageOpts struct {
 }
 
 func NewImageOpts(uri string, arch string, copyImageIndex bool) *ImageOpts {
-	requireECRLogin := strings.Contains(uri, "dkr.ecr")
+	requireECRLogin := ecrHostPattern.MatchString(uri)
 	requireECRPublicLogin := strings.Contains(uri, "public.ecr.aws")
 	if requireECRLogin {
 		return &ImageOpts{uri, requireECRLogin, false, GetECRRegion(uri), "", arch, copyImageIndex}
