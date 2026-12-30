@@ -427,6 +427,9 @@ func TestNewImageOptsPrivateECR(t *testing.T) {
 		{"us-west-2", "docker://123456789.dkr.ecr.us-west-2.amazonaws.com/repo:tag", true, false, "us-west-2"},
 		{"us-east-1", "docker://123456789.dkr.ecr.us-east-1.amazonaws.com/repo:tag", true, false, "us-east-1"},
 		{"cn-north-1", "docker://123456789.dkr.ecr.cn-north-1.amazonaws.com.cn/repo:tag", true, false, "cn-north-1"},
+		{"fips", "docker://123456789.dkr.ecr-fips.us-gov-west-1.amazonaws.com/repo:tag", true, false, "us-gov-west-1"},
+		{"dual-stack", "docker://123456789.dkr-ecr.eu-west-1.on.aws/repo:tag", true, false, "eu-west-1"},
+		{"dual-stack fips", "docker://123456789.dkr-ecr-fips.us-west-2.on.aws/repo:tag", true, false, "us-west-2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
